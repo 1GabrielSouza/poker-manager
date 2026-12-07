@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Superfícies (grafite) */
+  --color-surface-950: #0b0d0c;
+  --color-surface-900: #121514;
+  --color-surface-800: #1a1e1c;
+  --color-surface-700: #262b29;
+  --color-surface-600: #353b38;
+
+  /* Verde de mesa: cor principal de ação */
+  --color-felt-300: #86efac;
+  --color-felt-400: #4ade80;
+  --color-felt-500: #22c55e;
+  --color-felt-600: #16a34a;
+  --color-felt-700: #15803d;
+  --color-felt-900: #14532d;
+
+  /* Dourado: apenas destaque pontual */
+  --color-gold-400: #e6c766;
+  --color-gold-500: #d4af37;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-surface-950 font-sans text-zinc-100 antialiased;
+  }
+
+  :focus-visible {
+    @apply outline-felt-400 outline-2 outline-offset-2;
+  }
+}
