@@ -1,4 +1,4 @@
-import type { Chips, HandState, PlayerId, Pot, PotShare } from './types'
+import type { Chips, HandState, PlayerId, Pot, PotShare } from './types.ts'
 
 export interface Contribution {
   playerId: PlayerId

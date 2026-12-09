@@ -514,6 +514,42 @@ durante uma interrupção de internet.
 O protocolo detalhado (pulsação, limiares, fila e recuperação de
 conflitos) está aprovado na seção 5.8.
 
+### Modelo de dados (implementado em `supabase/migrations`)
+
+-   Clientes (`authenticated`) têm **somente SELECT**, filtrado por RLS;
+    `anon` não tem acesso. Nenhuma tabela aceita escrita direta do
+    navegador.
+-   Toda escrita passa por Edge Function → motor (`applyAction`) →
+    `public.commit_tournament_action` (ou `create_tournament`), funções
+    executáveis **apenas pelo `service_role`**. Elas aceitam estado já
+    calculado; nunca conceda `EXECUTE` a `anon`/`authenticated`.
+-   `tournaments.state` é o snapshot oficial; `players` e `hands` são
+    projeções gravadas na mesma transação.
+-   `tournament_actions`, `tournament_events` e `admin_adjustments` são
+    append-only (gatilhos bloqueiam UPDATE/DELETE/TRUNCATE para todos os
+    papéis). Por isso torneios com histórico não podem ser apagados.
+-   Jogadores leem eventos da mão atual e gerais durante o torneio, e
+    todo o histórico e os ajustes após o encerramento.
+-   Funções auxiliares de RLS ficam no schema `private` (fora da API).
+-   O `service_role` **não** recebe privilégios automáticos em tabelas
+    novas neste projeto (`BYPASSRLS` não substitui `GRANT`). Toda tabela
+    nova precisa de `GRANT` explícito e mínimo ao `service_role` em
+    migration; o stub de testes modela esse pior caso.
+
+### Edge Functions (implementadas em `supabase/functions`)
+
+-   `create-tournament`, `join-tournament` e `apply-action`. A lógica de
+    cada uma fica em `_shared/*.ts` (sem APIs Deno, testada no Vitest
+    contra PGlite por meio da interface `Backend`); `index.ts` e
+    `*.deno.ts` são apenas a casca Deno com o cliente `service_role`.
+-   O motor de poker é importado de `src/features/poker-engine` pelas
+    funções. Por isso os imports internos do motor usam extensão `.ts`
+    (exigência do Deno); mantenha essa convenção.
+-   A sessão é validada no código (`auth.getUser`), com
+    `verify_jwt = false` em `supabase/config.jsonc`.
+-   O cliente nunca envia `by`: a autoria é derivada da sessão
+    (organizador dono ou participante vinculado).
+
 ## 9. Direção visual e UX
 
 Crie uma identidade visual própria para o Poker Manager. A interface

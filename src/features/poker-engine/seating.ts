@@ -1,5 +1,5 @@
-import { EngineInvariantError, must } from './errors'
-import type { HandState, PlayerId, PlayerState, TournamentState } from './types'
+import { EngineInvariantError, must } from './errors.ts'
+import type { HandState, PlayerId, PlayerState, TournamentState } from './types.ts'
 
 /** Próximo jogador ativo no sentido horário, estritamente após `fromId`. */
 export function nextActivePlayerId(players: readonly PlayerState[], fromId: PlayerId): PlayerId {

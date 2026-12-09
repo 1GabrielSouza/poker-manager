@@ -1,14 +1,158 @@
 # Poker Manager --- Status do projeto
 
-Última atualização: 2026-12-07
+Última atualização: 2026-12-08 (etapa 4)
 
 ## Etapa atual
 
-**Etapa 2 --- Motor de poker.** Concluída (núcleo).
-Próxima: completar regras restantes do motor (ausente, correções) ou
-modelagem Supabase.
+**Etapa 4 --- Integração com o projeto Supabase.** Migrations aplicadas e
+Edge Functions publicadas no projeto remoto; segurança verificada no banco
+real. Falta o teste ponta a ponta com uma conta de organizador.
 
 ## Histórico de etapas
+
+### Etapa 4 --- Integração Supabase (publicada)
+
+**Publicação (2026-12-09)**
+
+-   `db push --remote`: 6 migrations aplicadas (5 originais + correção
+    `20261209120000_service_role_grants.sql`).
+-   `functions deploy --use-api`: `apply-action`, `create-tournament`,
+    `join-tournament` publicadas; o bundling aceitou o motor importado
+    de `src/`.
+-   **Problema encontrado e corrigido**: neste projeto o `service_role`
+    não recebe privilégios automáticos em tabelas novas; as funções
+    retornavam 500 ao acessar o banco. Corrigido com GRANT explícito e
+    mínimo; o stub de testes passou a modelar esse caso (a falha foi
+    reproduzida localmente antes da correção).
+-   **Verificado no banco real** (consultas `--read-only` e chamadas
+    REST com a chave pública): RLS ativa nas 10 tabelas; `anon` sem
+    acesso; `authenticated` só SELECT; `tournament_secrets` ilegível;
+    funções de escrita negadas a `anon`/`authenticated`
+    (`permission denied`); Realtime só nas 4 tabelas públicas.
+-   **Funções publicadas verificadas** com sessão anônima: 401 sem
+    sessão/token inválido, 405, 400, 403 para anônimo criando torneio,
+    404 torneio inexistente, 403 token de entrada inválido, CORS OK.
+-   Login anônimo ativado no painel.
+-   Efeito colateral dos testes: 4 usuários anônimos de teste criados em
+    Authentication → Users (podem ser apagados).
+
+**Ainda não testado no remoto**: fluxo completo com organizador
+(criar torneio → entrar por QR → ações), pois exige conta confirmada.
+
+#### Histórico da etapa (antes da publicação)
+
+**Situação do projeto remoto** (verificada via API REST com a chave
+pública em 2026-12-08): conexão OK; **migrations não aplicadas**
+(`tournaments` inexistente); **login anônimo desativado** (necessário
+para jogadores, 5.8).
+
+**Implementado**
+
+-   `@supabase/supabase-js` e cliente do navegador
+    (`src/lib/supabase.ts`) com validação de ambiente
+    (`src/lib/env.ts`): normaliza URL com `/rest/v1`, recusa chaves
+    secretas (`sb_secret_`, JWT `service_role`).
+-   Supabase CLI (`supabase` 3.5, dev) e `supabase/config.jsonc`
+    (`supabase init`): site URL `localhost:5173`, login anônimo ativo,
+    senha mínima 8, `verify_jwt = false` nas funções.
+-   Edge Functions `create-tournament`, `join-tournament`,
+    `apply-action` com lógica em `supabase/functions/_shared`:
+    validação de entrada, autoria derivada da sessão, idempotência,
+    bloqueio de jogadores com mesa offline (pulsação > 10 s, quando há
+    dispositivo admin registrado), versão esperada, motor e commit.
+    Token do QR: 32 bytes aleatórios, só o SHA-256 é salvo; comparação
+    em tempo constante.
+-   Motor de poker com imports `.ts` (compatível com Deno).
+-   Scripts `db:link`, `db:push`, `functions:check`,
+    `functions:deploy`.
+-   `.env.example` restaurado (estava vazio).
+
+**Testes executados**
+
+-   `npm test`: 9 arquivos, 217 testes passaram, incluindo
+    `supabase/tests/functions.test.ts` (fluxo completo das três funções
+    contra o banco PGlite com as migrations reais) e `src/lib/env.test.ts`.
+-   `npm run functions:check` (`deno check`, Deno 2.9): as três funções
+    compilam, incluindo o motor importado de `src/` e `npm:@supabase/supabase-js`.
+-   `npm run lint` e `npm run build`: sem erros.
+-   **Não testado**: execução real no projeto remoto (depende de
+    `db:push` e `functions:deploy`).
+
+**Pendente (ação do responsável)**
+
+1.  Ativar **Allow anonymous sign-ins** no painel (Authentication →
+    Sign In / Providers).
+2.  `npx supabase login` e `npm run db:link -- --project-ref <ref>`.
+3.  Depois: `npm run db:push` e `npm run functions:deploy`.
+
+**Limitações**
+
+-   Registro do dispositivo administrativo e pulsação ainda não têm
+    função; sem dispositivo registrado, o bloqueio offline não se aplica.
+-   O import do motor a partir de `src/` foi validado com `deno check`;
+    o bundling no deploy (`--use-api`) só será confirmado no primeiro
+    `functions:deploy`.
+-   Nenhuma tela usa o Supabase ainda.
+
+### Etapa 3 --- Migrations do Supabase (concluída)
+
+**Implementado** em `supabase/migrations/`:
+
+-   `20261208120000_core_schema.sql`: enums e tabelas `tournaments`
+    (snapshot do motor, versão, sequência), `blind_levels`, `players`,
+    `player_devices`, `admin_devices`, `tournament_secrets` (hash do
+    token do QR), `hands`, `tournament_actions` e `tournament_events`
+    (append-only), `admin_adjustments` (autor, motivo, referência).
+    Fichas em `bigint` com `CHECK >= 0`; FKs compostas garantem mesmo
+    torneio.
+-   `20261208120100_integrity_triggers.sql`: append-only (bloqueia
+    UPDATE/DELETE/TRUNCATE para todos os papéis), níveis de blind
+    múltiplos da unidade e imutáveis após o início, remoção de jogador
+    só em `setup`, `updated_at`.
+-   `20261208120200_rls_policies.sql`: RLS em todas as tabelas;
+    `anon` sem acesso; `authenticated` só SELECT; organizador vê o que
+    é seu; jogador vinculado vê mesa, jogadores, mãos, o próprio
+    vínculo, eventos gerais e da mão atual (todo o histórico e ajustes
+    após o encerramento); `tournament_secrets` sem política.
+-   `20261208120300_commit_functions.sql`: `create_tournament` e
+    `commit_tournament_action` (somente `service_role`): idempotência
+    por UUID, trava do torneio, concorrência otimista por versão,
+    sequência, projeções, eventos, snapshot e ajuste em uma transação;
+    valida autoria (jogador vinculado / organizador dono).
+-   `20261208120400_realtime.sql`: publica `tournaments`, `players`,
+    `hands`, `tournament_events`.
+
+**Testes executados**
+
+-   `supabase/tests/migrations.test.ts`: 50 testes passaram em Postgres
+    real (PGlite 0.6) com stub do ambiente Supabase; estados gerados
+    pelo motor de poker. Cobrem projeções, idempotência, versão
+    desatualizada, autoria, ajustes, append-only (inclusive
+    `service_role`), gatilhos, RLS por papel e publicação do Realtime.
+-   Mutação de controle: afrouxar a política de `tournament_actions`
+    faz o teste do jogador falhar (arquivo restaurado em seguida).
+-   `npm run lint`, `npm test` (7 arquivos, 193 testes) e
+    `npm run build`: sem erros.
+
+**Decisões**
+
+-   Escrita somente via funções `service_role` (evita que o cliente
+    grave estado fabricado sem passar pelo motor).
+-   PGlite como dependência de desenvolvimento para testar SQL sem
+    Docker.
+-   `create_tournament` é `SECURITY DEFINER` apenas para consultar
+    `auth.users.is_anonymous`; `EXECUTE` restrito ao `service_role`.
+
+**Limitações**
+
+-   O stub não reproduz todo o Supabase (ex.: `auth.uid()` real lê o
+    JWT; papéis e grants de `auth.users` podem diferir). Validar com
+    `supabase db push` num projeto real antes de considerar pronto para
+    produção.
+-   Edge Functions (criar torneio, aplicar ação, entrada por QR,
+    pulsação/dispositivo admin) ainda não existem.
+-   Status offline para jogadores (pulsação do admin) ainda não é
+    exposto; `admin_devices` é visível só ao organizador.
 
 ### Etapa 2 --- Motor de poker (concluída, núcleo)
 
@@ -156,7 +300,8 @@ implementadas):
 
 ## Próxima etapa sugerida
 
-1.  Completar o motor: jogador ausente, anular mão e desfazer última
-    ação (seção 5.6 e 5.8), com testes.
-2.  Modelar o banco no Supabase (eventos imutáveis + snapshot do estado)
-    e a função de servidor que aplica `applyAction` de forma atômica.
+1.  Validar o fluxo completo no projeto real com uma conta de
+    organizador (criar torneio, entrar por QR, aplicar ações).
+2.  Função de registro/transferência do dispositivo admin e pulsação.
+3.  Telas: login do organizador, criação de torneio, entrada por QR.
+4.  Completar o motor: jogador ausente, anular mão, desfazer ação.

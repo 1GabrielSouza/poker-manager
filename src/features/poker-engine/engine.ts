@@ -3,9 +3,9 @@
  * Nunca altera o estado recebido; devolve o novo estado e os eventos gerados,
  * ou um erro tipado. Sem dependências de React, Supabase ou relógio.
  */
-import { applyBettingAction } from './betting'
-import { engineError, isChipAmount } from './errors'
-import { awardPots, startHand, type Context } from './hand'
+import { applyBettingAction } from './betting.ts'
+import { engineError, isChipAmount } from './errors.ts'
+import { awardPots, startHand, type Context } from './hand.ts'
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -17,7 +17,7 @@ import {
   type EngineResult,
   type TournamentConfig,
   type TournamentState,
-} from './types'
+} from './types.ts'
 
 const BETTING_TYPES: ReadonlySet<EngineAction['type']> = new Set([
   'CHECK',

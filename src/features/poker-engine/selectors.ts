@@ -1,4 +1,4 @@
-import type { Chips, TournamentState } from './types'
+import type { Chips, TournamentState } from './types.ts'
 
 /**
  * Total de fichas no jogo: stacks + contribuições da mão ainda não distribuídas.

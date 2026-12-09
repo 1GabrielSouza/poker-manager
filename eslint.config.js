@@ -7,7 +7,16 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results']),
+  globalIgnores([
+    'dist',
+    'coverage',
+    'playwright-report',
+    'test-results',
+    // Cascas Deno das Edge Functions (globais Deno e imports npm:); a lógica
+    // fica em supabase/functions/_shared e é checada normalmente.
+    'supabase/functions/*/index.ts',
+    'supabase/functions/**/*.deno.ts',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

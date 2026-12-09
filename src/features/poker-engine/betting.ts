@@ -2,8 +2,8 @@
  * Validação e aplicação das ações de aposta: Check, Call, Bet, Raise, Fold e
  * All-in (CLAUDE.md 5.4).
  */
-import { engineError, must } from './errors'
-import { commitChips, playerFor, progressHand, type Context } from './hand'
+import { engineError, must } from './errors.ts'
+import { commitChips, playerFor, progressHand, type Context } from './hand.ts'
 import type {
   ActedAs,
   BettingAction,
@@ -14,7 +14,7 @@ import type {
   LegalActions,
   PlayerState,
   TournamentState,
-} from './types'
+} from './types.ts'
 
 interface Analysis extends LegalActions {
   /** O jogador pode aumentar (não agiu, ou enfrenta ao menos um aumento completo). */

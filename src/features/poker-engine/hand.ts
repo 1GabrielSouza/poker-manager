@@ -2,9 +2,9 @@
  * Ciclo de vida da mão: início, blinds, progressão das rodadas, showdown,
  * distribuição dos potes e eliminação. Opera sobre um rascunho já clonado.
  */
-import { engineError, EngineInvariantError, must } from './errors'
-import { calculatePots, splitPot } from './pots'
-import { orderFromLeftOfButton, resolvePositions } from './seating'
+import { engineError, EngineInvariantError, must } from './errors.ts'
+import { calculatePots, splitPot } from './pots.ts'
+import { orderFromLeftOfButton, resolvePositions } from './seating.ts'
 import {
   STREETS,
   type Chips,
@@ -15,7 +15,7 @@ import {
   type PlayerId,
   type PlayerState,
   type TournamentState,
-} from './types'
+} from './types.ts'
 
 export interface Context {
   state: TournamentState

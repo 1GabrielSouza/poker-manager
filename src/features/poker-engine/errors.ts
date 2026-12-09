@@ -1,4 +1,4 @@
-import type { EngineError, EngineErrorCode } from './types'
+import type { EngineError, EngineErrorCode } from './types.ts'
 
 export function engineError(code: EngineErrorCode, message: string): EngineError {
   return { code, message }

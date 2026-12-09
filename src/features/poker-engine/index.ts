@@ -5,9 +5,9 @@
  * forma idêntica no navegador (dispositivo administrativo offline) e no
  * servidor (Edge Function). Regras: CLAUDE.md, seção 5.
  */
-export { applyAction, createTournament } from './engine'
-export { getLegalActions } from './betting'
-export { calculatePots, getLivePots, splitPot, type Contribution } from './pots'
-export { countChips } from './selectors'
-export { EngineInvariantError } from './errors'
-export * from './types'
+export { applyAction, createTournament } from './engine.ts'
+export { getLegalActions } from './betting.ts'
+export { calculatePots, getLivePots, splitPot, type Contribution } from './pots.ts'
+export { countChips } from './selectors.ts'
+export { EngineInvariantError } from './errors.ts'
+export * from './types.ts'

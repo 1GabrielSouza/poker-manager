@@ -19,9 +19,10 @@ npm install
 cp .env.example .env.local   # preencha com os dados do Supabase
 ```
 
-As variáveis do `.env.example` ainda não são usadas pela aplicação: serão
-necessárias quando a integração com o Supabase for implementada. Nunca coloque a
-chave `service_role` em variáveis `VITE_*`.
+Use em `VITE_SUPABASE_URL` a URL base do projeto (Project Settings → API) e em
+`VITE_SUPABASE_ANON_KEY` a chave **pública** (publishable/anon). Nunca coloque a
+chave `service_role` ou `sb_secret_` em variáveis `VITE_*`: o cliente
+(`src/lib/supabase.ts`) se recusa a iniciar se detectar uma chave secreta.
 
 ## Executar localmente
 
@@ -33,20 +34,73 @@ A aplicação abre em http://localhost:5173.
 
 ## Scripts
 
-| Comando               | O que faz                                                   |
-| --------------------- | ----------------------------------------------------------- |
-| `npm run dev`         | Servidor de desenvolvimento com recarga automática          |
-| `npm run build`       | Checagem de tipos (`tsc -b`) e build de produção em `dist/` |
-| `npm run preview`     | Serve o build de produção localmente                        |
-| `npm run lint`        | ESLint e verificação de formatação do Prettier              |
-| `npm run format`      | Formata o código com Prettier                               |
-| `npm run typecheck`   | Apenas a checagem de tipos                                  |
-| `npm test`            | Testes unitários (Vitest), execução única                   |
-| `npm run test:watch`  | Testes unitários em modo observação                         |
-| `npm run e2e:install` | Baixa o navegador Chromium usado pelo Playwright (uma vez)  |
-| `npm run e2e`         | Testes end-to-end (Playwright) em mobile, tablet e desktop  |
+| Comando                    | O que faz                                                   |
+| -------------------------- | ----------------------------------------------------------- |
+| `npm run dev`              | Servidor de desenvolvimento com recarga automática          |
+| `npm run build`            | Checagem de tipos (`tsc -b`) e build de produção em `dist/` |
+| `npm run preview`          | Serve o build de produção localmente                        |
+| `npm run lint`             | ESLint e verificação de formatação do Prettier              |
+| `npm run format`           | Formata o código com Prettier                               |
+| `npm run typecheck`        | Apenas a checagem de tipos                                  |
+| `npm test`                 | Testes unitários (Vitest), execução única                   |
+| `npm run test:watch`       | Testes unitários em modo observação                         |
+| `npm run e2e:install`      | Baixa o navegador Chromium usado pelo Playwright (uma vez)  |
+| `npm run e2e`              | Testes end-to-end (Playwright) em mobile, tablet e desktop  |
+| `npm run db:link`          | Vincula a CLI ao projeto Supabase (uma vez)                 |
+| `npm run db:push`          | Aplica as migrations no projeto Supabase                    |
+| `npm run functions:check`  | Type-check das Edge Functions no Deno                       |
+| `npm run functions:deploy` | Publica as Edge Functions (sem Docker)                      |
 
 O `npm run e2e` gera o build e sobe o `preview` automaticamente na porta 4173.
+
+## Supabase (banco e Edge Functions)
+
+A Supabase CLI já vem como dependência de desenvolvimento (`npx supabase`).
+
+### Configuração inicial (uma vez)
+
+1. No painel do Supabase, em **Authentication → Sign In / Providers**, ative
+   **Allow anonymous sign-ins** (os jogadores entram com sessão anônima).
+2. Faça login e vincule o projeto (o `<ref>` é o subdomínio de
+   `VITE_SUPABASE_URL`; a senha do banco é pedida no terminal):
+
+   ```bash
+   npx supabase login
+   npm run db:link -- --project-ref <ref>
+   ```
+
+### Publicar mudanças
+
+```bash
+npm run db:push            # aplica supabase/migrations no banco remoto
+npm run functions:check    # type-check das Edge Functions no Deno
+npm run functions:deploy   # publica as Edge Functions (sem Docker)
+```
+
+Edge Functions (`supabase/functions`):
+
+| Função              | Quem chama               | O que faz                                                                     |
+| ------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| `create-tournament` | organizador (com conta)  | Cria o torneio e devolve o token do QR Code (guardado só como hash)           |
+| `join-tournament`   | jogador (sessão anônima) | Valida o token, lista participantes e vincula o dispositivo a um participante |
+| `apply-action`      | organizador ou jogador   | Valida, roda o motor de poker e grava ação, eventos e estado numa transação   |
+
+A lógica de cada função fica em `supabase/functions/_shared` (testável no
+Vitest); os arquivos `index.ts` são apenas a casca Deno.
+
+### Segurança
+
+- O navegador usa somente a chave pública e só lê dados (RLS).
+- Toda escrita passa pelas Edge Functions, que usam a chave `service_role`
+  fornecida automaticamente pelo runtime do Supabase. Ela **nunca** vai para
+  variáveis `VITE_*`; o app recusa iniciar se detectar uma chave secreta.
+- As tabelas de histórico são append-only.
+
+### Testes sem Docker
+
+Os testes de `supabase/tests` rodam no `npm test` em um Postgres embutido
+(PGlite) com um stub mínimo do Supabase (`supabase/tests/supabase-stub.sql`):
+cobrem migrations, RLS e as Edge Functions contra o banco.
 
 ## Estrutura
 
@@ -60,10 +114,15 @@ src/
 ├── pages/              # Telas ligadas às rotas
 └── styles/             # Tema (Tailwind) e estilos globais
 tests/e2e/              # Testes Playwright
+supabase/
+├── config.jsonc        # Configuração da Supabase CLI
+├── functions/          # Edge Functions (_shared = lógica testável)
+├── migrations/         # Esquema, RLS, gatilhos e funções de commit
+└── tests/              # Testes de migrations e funções (PGlite)
 ```
 
-Novas pastas da estrutura prevista em `CLAUDE.md` (seção 7), como `supabase/`,
-serão criadas conforme forem necessárias.
+Novas pastas da estrutura prevista em `CLAUDE.md` (seção 7) serão criadas
+conforme forem necessárias.
 
 ## Stack
 
