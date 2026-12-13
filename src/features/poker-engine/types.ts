@@ -10,6 +10,11 @@ export type PlayerId = string
 
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 10
+/**
+ * Maior valor aceito para stack inicial e blinds (10^12). Garante que o total
+ * de fichas da mesa (até MAX_PLAYERS × stack) continue um inteiro seguro.
+ */
+export const MAX_CHIP_AMOUNT = 1_000_000_000_000
 
 // ---------------------------------------------------------------------------
 // Configuração
