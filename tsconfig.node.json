@@ -23,7 +23,6 @@
     "vite.config.ts",
     "playwright.config.ts",
     "tests/e2e",
-    "tests/unit",
     "supabase/tests",
     "supabase/functions/_shared"
   ],

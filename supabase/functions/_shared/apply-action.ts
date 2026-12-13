@@ -9,11 +9,9 @@ import {
   type EngineAction,
 } from '../../../src/features/poker-engine/index.ts'
 import type { AdjustmentInput, AdjustmentKind, Backend } from './backend.ts'
-import { isTournamentOrganizer, requireAuthorizedDevice } from './authorization.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
 import {
   invalid,
-  isDeviceId,
   isRecord,
   isSafeInt,
   isShortText,
@@ -46,8 +44,6 @@ export interface ApplyActionRequest {
   origin: 'online' | 'offline_sync'
   clientCreatedAt: string | null
   adjustment: AdjustmentInput | null
-  /** ID do dispositivo (obrigatório para ações do organizador). */
-  deviceId: string | null
 }
 
 function parseAction(raw: unknown): Parsed<ClientAction> {
@@ -145,8 +141,6 @@ export function parseApplyActionRequest(body: unknown): Parsed<ApplyActionReques
   if (!action.ok) return action
   const adjustment = parseAdjustment(body.adjustment)
   if (!adjustment.ok) return adjustment
-  const deviceId = body.deviceId ?? null
-  if (deviceId !== null && !isDeviceId(deviceId)) return invalid('deviceId inválido.')
 
   return okValue({
     tournamentId: body.tournamentId,
@@ -156,33 +150,7 @@ export function parseApplyActionRequest(body: unknown): Parsed<ApplyActionReques
     origin,
     clientCreatedAt,
     adjustment: adjustment.value,
-    deviceId,
   })
-}
-
-/**
- * Garante que o ajuste auditado descreve a ação aplicada, para a trilha de
- * auditoria não ficar enganosa. Ajustes sem ação de motor correspondente
- * (anular mão, desfazer, dispositivos) ainda não são aceitos por esta função.
- */
-export function checkAdjustment(request: ApplyActionRequest): string | null {
-  const adjustment = request.adjustment
-  if (!adjustment) return null
-  switch (adjustment.kind) {
-    case 'blind_level_change':
-      return request.action.type === 'SET_BLIND_LEVEL'
-        ? null
-        : 'Ajuste blind_level_change exige a ação SET_BLIND_LEVEL.'
-    case 'offline_recovery':
-      return request.origin === 'offline_sync'
-        ? null
-        : 'Ajuste offline_recovery exige origin offline_sync.'
-    case 'void_hand':
-    case 'undo_last_action':
-    case 'player_device_release':
-    case 'admin_device_transfer':
-      return `Ajuste ${adjustment.kind} ainda não é suportado por apply-action.`
-  }
 }
 
 export async function handleApplyAction(
@@ -198,20 +166,7 @@ export async function handleApplyAction(
   if (!parsed.ok) return fail(400, 'BAD_REQUEST', parsed.error)
   const request = parsed.value
 
-  const tournament = await backend.loadTournament(request.tournamentId)
-  if (!tournament) return fail(404, 'NOT_FOUND', 'Torneio não encontrado.')
-
-  let actor: Actor
-  if (isTournamentOrganizer(user, tournament)) {
-    actor = { role: 'organizer' }
-  } else {
-    const playerId = await backend.findPlayerBinding(tournament.id, user.id)
-    if (!playerId) return fail(403, 'FORBIDDEN', 'Você não participa deste torneio.')
-    actor = { role: 'player', playerId }
-  }
-
-  // Idempotência (só depois da autorização: quem não participa não descobre
-  // nada sobre ações existentes). Reenvio devolve o resultado original.
+  // Idempotência: reenvio devolve o resultado original sem reprocessar.
   const existing = await backend.findAction(request.actionId)
   if (existing) {
     if (existing.tournamentId !== request.tournamentId) {
@@ -224,25 +179,30 @@ export async function handleApplyAction(
     })
   }
 
+  const tournament = await backend.loadTournament(request.tournamentId)
+  if (!tournament) return fail(404, 'NOT_FOUND', 'Torneio não encontrado.')
+
+  let actor: Actor
+  if (user.id === tournament.organizerId && !user.isAnonymous) {
+    actor = { role: 'organizer' }
+  } else {
+    const playerId = await backend.findPlayerBinding(tournament.id, user.id)
+    if (!playerId) return fail(403, 'FORBIDDEN', 'Você não participa deste torneio.')
+    actor = { role: 'player', playerId }
+  }
+
   if (actor.role === 'player') {
     if (request.adjustment || request.origin === 'offline_sync') {
       return fail(403, 'FORBIDDEN', 'Operação exclusiva do organizador.')
     }
-    // Sem dispositivo administrativo ou sem pulsação recente, só o
-    // organizador registra ações (CLAUDE.md 5.8).
-    const device = await backend.getAdminDevice(tournament.id)
-    const last = device?.lastHeartbeatAt?.getTime() ?? Number.NEGATIVE_INFINITY
-    if (backend.now().getTime() - last > ADMIN_OFFLINE_THRESHOLD_MS) {
-      return fail(409, 'TABLE_OFFLINE', 'Mesa em modo offline — fale com o organizador.')
+    const heartbeat = await backend.getAdminHeartbeat(tournament.id)
+    if (heartbeat) {
+      const last = heartbeat.lastHeartbeatAt?.getTime() ?? 0
+      if (backend.now().getTime() - last > ADMIN_OFFLINE_THRESHOLD_MS) {
+        return fail(409, 'TABLE_OFFLINE', 'Mesa em modo offline — fale com o organizador.')
+      }
     }
-  } else {
-    // Organizador: somente o dispositivo autorizado age; os demais só leem.
-    const denied = await requireAuthorizedDevice(backend, tournament.id, request.deviceId)
-    if (denied) return denied
   }
-
-  const adjustmentError = checkAdjustment(request)
-  if (adjustmentError) return fail(400, 'BAD_REQUEST', adjustmentError)
 
   if (request.expectedVersion !== tournament.version) {
     return fail(409, 'STALE_STATE', 'A mesa foi atualizada; confira o estado antes de agir.', {

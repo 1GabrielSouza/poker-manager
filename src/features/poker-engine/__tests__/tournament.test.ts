@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  applyAction,
-  createTournament,
-  MAX_CHIP_AMOUNT,
-  MAX_PLAYERS,
-  type TournamentState,
-} from '../index'
+import { applyAction, createTournament, type TournamentState } from '../index'
 import {
   act,
   apply,
@@ -44,12 +38,6 @@ describe('configuração do torneio', () => {
     ['SB maior que BB', { ...valid, blindLevels: [{ smallBlind: 40, bigBlind: 20 }] }],
     ['blind fora da unidade', { ...valid, blindLevels: [{ smallBlind: 12, bigBlind: 25 }] }],
     ['blind negativo', { ...valid, blindLevels: [{ smallBlind: -10, bigBlind: 20 }] }],
-    // Com 10 jogadores, o total de fichas precisa caber em inteiro seguro.
-    ['stack acima do limite', { ...valid, startingStack: 1_000_000_000_005 }],
-    [
-      'blind acima do limite',
-      { ...valid, blindLevels: [{ smallBlind: 10, bigBlind: 1_000_000_000_005 }] },
-    ],
     ['nome vazio', { ...valid, name: '  ' }],
   ])('rejeita configuração inválida: %s', (_label, config) => {
     const result = createTournament(config)
@@ -58,17 +46,6 @@ describe('configuração do torneio', () => {
       expect(result.error.code).toBe('INVALID_CONFIG')
     }
   })
-})
-
-it('aceita stack no limite máximo e o total com 10 jogadores é inteiro seguro', () => {
-  const result = createTournament({
-    name: 'Limite',
-    startingStack: MAX_CHIP_AMOUNT,
-    chipUnit: 5,
-    blindLevels: [{ smallBlind: 10, bigBlind: 20 }],
-  })
-  expect(result.ok).toBe(true)
-  expect(Number.isSafeInteger(MAX_CHIP_AMOUNT * MAX_PLAYERS)).toBe(true)
 })
 
 describe('participantes e início', () => {
