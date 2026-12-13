@@ -9,7 +9,6 @@ dist/
 .env
 .env.*
 !.env.example
-!.env.e2e
 
 # Testes
 coverage/

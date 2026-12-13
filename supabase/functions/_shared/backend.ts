@@ -73,12 +73,6 @@ export interface JoinablePlayer {
   claimed: boolean
 }
 
-export interface AdminDeviceRecord {
-  /** SHA-256 (hex) do ID do dispositivo; o ID em si nunca é armazenado. */
-  deviceIdHash: string
-  lastHeartbeatAt: Date | null
-}
-
 export type ClaimResult = 'claimed' | 'already-yours' | 'taken' | 'user-has-other'
 
 export interface Backend {
@@ -86,30 +80,7 @@ export interface Backend {
   loadTournament(tournamentId: string): Promise<StoredTournament | null>
   findPlayerBinding(tournamentId: string, userId: string): Promise<string | null>
   /** `null` se nenhum dispositivo administrativo foi registrado. */
-  getAdminDevice(tournamentId: string): Promise<AdminDeviceRecord | null>
-  registerAdminDevice(
-    tournamentId: string,
-    userId: string,
-    deviceIdHash: string,
-  ): Promise<'authorized' | 'read_only'>
-  adminHeartbeat(
-    tournamentId: string,
-    userId: string,
-    deviceIdHash: string,
-  ): Promise<'ok' | 'read_only' | 'not_registered'>
-  transferAdminDevice(
-    tournamentId: string,
-    userId: string,
-    deviceIdHash: string,
-    reason: string,
-  ): Promise<'transferred' | 'already_authorized'>
-  rotateJoinToken(tournamentId: string, userId: string, tokenHash: string): Promise<void>
-  releasePlayerDevice(
-    tournamentId: string,
-    userId: string,
-    playerId: string,
-    reason: string,
-  ): Promise<'released' | 'not_claimed'>
+  getAdminHeartbeat(tournamentId: string): Promise<{ lastHeartbeatAt: Date | null } | null>
   findAction(actionId: string): Promise<StoredAction | null>
   commitAction(input: CommitInput): Promise<CommitOutcome>
   createTournament(input: CreateTournamentInput): Promise<void>

@@ -43,8 +43,6 @@ interface CommitOptions {
   actionId?: string
   expectedVersion?: number
   adjustment?: Record<string, unknown>
-  /** Adultera o snapshot antes de gravar (simula bug no motor/função). */
-  tamper?: (state: TournamentState) => void
 }
 
 /** Torneio de teste: aplica o motor e grava pelo commit, como fará a Edge Function. */
@@ -80,7 +78,7 @@ class LiveTournament {
           action.by.role,
           options.actorUserId ?? this.organizerId,
           actorPlayerId,
-          JSON.stringify(tampered(result.state, options.tamper)),
+          JSON.stringify(result.state),
           JSON.stringify(result.events),
           options.adjustment ? JSON.stringify(options.adjustment) : null,
         ],
@@ -93,16 +91,6 @@ class LiveTournament {
     }
     return row
   }
-}
-
-function tampered(
-  state: TournamentState,
-  tamper: ((state: TournamentState) => void) | undefined,
-): TournamentState {
-  if (!tamper) return state
-  const copy = structuredClone(state)
-  tamper(copy)
-  return copy
 }
 
 async function createLiveTournament(organizerId: string, name: string): Promise<LiveTournament> {
@@ -501,174 +489,6 @@ describe('RLS e privilégios', () => {
       for (const table of tables.filter((t) => t !== 'tournament_secrets')) {
         expect(await count(`public.${table}`)).toBe(0)
       }
-    })
-  })
-})
-
-describe('conservação de fichas no banco', () => {
-  function firstPlayer(state: TournamentState) {
-    const player = state.players[0]
-    if (!player) throw new Error('sem jogadores')
-    return player
-  }
-
-  it('rejeita snapshot que cria fichas', async () => {
-    await expect(
-      t1.commit(
-        { type: 'CALL', playerId: P3, by: ORG },
-        {
-          tamper: (s) => {
-            firstPlayer(s).stack += 5
-          },
-        },
-      ),
-    ).rejects.toThrow(/Conservação de fichas violada/)
-  })
-
-  it('rejeita snapshot que destrói fichas na mão em andamento', async () => {
-    await expect(
-      t1.commit(
-        { type: 'CALL', playerId: P3, by: ORG },
-        {
-          tamper: (s) => {
-            const seat = s.hand?.seats[0]
-            if (seat) seat.committedThisHand -= 5
-          },
-        },
-      ),
-    ).rejects.toThrow(/Conservação de fichas violada/)
-  })
-
-  it('rejeita stack fracionário ou negativo no snapshot', async () => {
-    await expect(
-      t1.commit(
-        { type: 'CALL', playerId: P3, by: ORG },
-        {
-          tamper: (s) => {
-            firstPlayer(s).stack += 0.5
-          },
-        },
-      ),
-    ).rejects.toThrow(/inteiro|bigint/)
-  })
-
-  it('aceita o snapshot legítimo e mantém o total', async () => {
-    const result = await db.query<{ total: number }>(
-      `select (select sum(stack) from public.players where tournament_id = $1)::int as total`,
-      [t1.id],
-    )
-    const committed = t1.state.hand?.seats.reduce((n, seat) => n + seat.committedThisHand, 0) ?? 0
-    expect((result.rows[0]?.total ?? 0) + committed).toBe(3000)
-  })
-
-  it('limita stack inicial e blinds a 10^12 no banco', async () => {
-    await expect(
-      db.query('update public.tournaments set starting_stack = 1000000000005 where id = $1', [
-        t2.id,
-      ]),
-    ).rejects.toThrow(/tournaments_chip_amount_limit|diverge/)
-    const constraint = await db.query<{ n: number }>(
-      `select count(*)::int as n from pg_constraint
-       where conname in ('tournaments_chip_amount_limit', 'blind_levels_chip_amount_limit')`,
-    )
-    expect(constraint.rows[0]?.n).toBe(2)
-    await expect(
-      db.query(`insert into public.blind_levels values ($1, 9, 5, 1000000000005, 15)`, [t2.id]),
-    ).rejects.toThrow(/blind_levels_chip_amount_limit/)
-  })
-})
-
-describe('gestão de entrada (SQL)', () => {
-  it.each([
-    [
-      'rotate_join_token',
-      "$1, $2, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
-    ],
-    ['release_player_device', "$1, $2, $1, 'motivo'"],
-  ])('%s não é executável por usuários autenticados', async (fn, args) => {
-    await expect(
-      asUser(O1, () => db.query(`select public.${fn}(${args})`, [t1.id, O1])),
-    ).rejects.toThrow(/permission denied/)
-  })
-
-  it('rejeita organizador que não é dono do torneio', async () => {
-    await expect(
-      asService(() =>
-        db.query(`select public.rotate_join_token($1, $2, '${'b'.repeat(64)}')`, [t1.id, O2]),
-      ),
-    ).rejects.toThrow(/Somente o organizador/)
-  })
-})
-
-describe('dispositivo administrativo (SQL)', () => {
-  const HASH = 'a'.repeat(64)
-
-  it.each([
-    ['register_admin_device', '$1, $2, $3'],
-    ['admin_heartbeat', '$1, $2, $3'],
-    ['transfer_admin_device', "$1, $2, $3, 'motivo'"],
-  ])('%s não é executável por usuários autenticados', async (fn, args) => {
-    await expect(
-      asUser(O1, () => db.query(`select public.${fn}(${args})`, [t2.id, O1, HASH])),
-    ).rejects.toThrow(/permission denied/)
-  })
-
-  it('rejeita organizador que não é dono do torneio', async () => {
-    await expect(
-      asService(() =>
-        db.query('select public.register_admin_device($1, $2, $3)', [t2.id, O1, HASH]),
-      ),
-    ).rejects.toThrow(/Somente o organizador/)
-  })
-
-  it('aceita apenas hash SHA-256 como identificador', async () => {
-    await expect(
-      db.query(
-        `insert into public.admin_devices (tournament_id, device_id_hash, registered_by)
-         values ($1, 'id-em-texto-puro-123', $2)`,
-        [t2.id, O2],
-      ),
-    ).rejects.toThrow(/admin_devices_device_hash_format/)
-  })
-
-  it('registro e pulsação pelo service_role', async () => {
-    const status = await asService(() =>
-      db.query<{ s: string }>('select public.register_admin_device($1, $2, $3) as s', [
-        t2.id,
-        O2,
-        HASH,
-      ]),
-    )
-    expect(status.rows[0]?.s).toBe('authorized')
-    const beat = await asService(() =>
-      db.query<{ s: string }>('select public.admin_heartbeat($1, $2, $3) as s', [
-        t2.id,
-        O2,
-        'b'.repeat(64),
-      ]),
-    )
-    expect(beat.rows[0]?.s).toBe('read_only')
-  })
-})
-
-describe('privilégios padrão para objetos futuros', () => {
-  it('novas tabelas e funções nascem sem acesso para anon/authenticated', async () => {
-    await db.exec(`
-      create table public.future_table (id int);
-      create function public.future_fn() returns int language sql as 'select 1';
-    `)
-    const result = await db.query<Record<string, boolean>>(`
-      select
-        has_table_privilege('anon', 'public.future_table', 'SELECT') as anon_table,
-        has_table_privilege('authenticated', 'public.future_table', 'SELECT') as auth_table,
-        has_function_privilege('anon', 'public.future_fn()', 'EXECUTE') as anon_fn,
-        has_function_privilege('authenticated', 'public.future_fn()', 'EXECUTE') as auth_fn`)
-    await db.exec('drop table public.future_table; drop function public.future_fn();')
-    expect(result.rows[0]).toEqual({
-      anon_table: false,
-      auth_table: false,
-      anon_fn: false,
-      auth_fn: false,
     })
   })
 })

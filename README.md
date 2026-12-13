@@ -51,15 +51,7 @@ A aplicação abre em http://localhost:5173.
 | `npm run functions:check`  | Type-check das Edge Functions no Deno                       |
 | `npm run functions:deploy` | Publica as Edge Functions (sem Docker)                      |
 
-O `npm run e2e` gera o build no modo `e2e` e sobe dois servidores: o app
-(`preview`, porta 4173) e um **Supabase falso** local (porta 54399) com as
-migrations, a RLS e as Edge Functions reais sobre PGlite. Os testes nunca
-acessam o projeto Supabase real. Conta de organizador dos testes:
-`tests/e2e/fake-supabase/accounts.ts`.
-
-Para usar o app de verdade localmente (`npm run dev`), o `.env.local` precisa
-apontar para o seu projeto Supabase, com as migrations aplicadas e as funções
-publicadas.
+O `npm run e2e` gera o build e sobe o `preview` automaticamente na porta 4173.
 
 ## Supabase (banco e Edge Functions)
 
@@ -87,13 +79,11 @@ npm run functions:deploy   # publica as Edge Functions (sem Docker)
 
 Edge Functions (`supabase/functions`):
 
-| Função              | Quem chama               | O que faz                                                                               |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------- |
-| `create-tournament` | organizador (com conta)  | Cria o torneio e devolve o token do QR Code (guardado só como hash)                     |
-| `join-tournament`   | jogador (sessão anônima) | Valida o token, lista participantes e vincula o dispositivo a um participante           |
-| `apply-action`      | organizador ou jogador   | Valida, roda o motor de poker e grava ação, eventos e estado numa transação             |
-| `admin-device`      | organizador              | Registra o dispositivo administrativo, recebe a pulsação e faz a transferência auditada |
-| `manage-entry`      | organizador              | Libera o vínculo de um jogador ("trocar dispositivo") e gera um novo QR de entrada      |
+| Função              | Quem chama               | O que faz                                                                     |
+| ------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| `create-tournament` | organizador (com conta)  | Cria o torneio e devolve o token do QR Code (guardado só como hash)           |
+| `join-tournament`   | jogador (sessão anônima) | Valida o token, lista participantes e vincula o dispositivo a um participante |
+| `apply-action`      | organizador ou jogador   | Valida, roda o motor de poker e grava ação, eventos e estado numa transação   |
 
 A lógica de cada função fica em `supabase/functions/_shared` (testável no
 Vitest); os arquivos `index.ts` são apenas a casca Deno.
@@ -124,7 +114,6 @@ src/
 ├── pages/              # Telas ligadas às rotas
 └── styles/             # Tema (Tailwind) e estilos globais
 tests/e2e/              # Testes Playwright
-tests/unit/             # Testes que leem arquivos-fonte (ex.: contraste do tema)
 supabase/
 ├── config.jsonc        # Configuração da Supabase CLI
 ├── functions/          # Edge Functions (_shared = lógica testável)
