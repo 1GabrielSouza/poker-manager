@@ -7,6 +7,7 @@ import { applyBettingAction } from './betting.ts'
 import { engineError, isChipAmount } from './errors.ts'
 import { awardPots, startHand, type Context } from './hand.ts'
 import {
+  MAX_CHIP_AMOUNT,
   MAX_PLAYERS,
   MIN_PLAYERS,
   type AdminAction,
@@ -38,17 +39,19 @@ function isBettingAction(action: EngineAction): action is BettingAction {
 
 function validateConfig(config: TournamentConfig): EngineError | null {
   const invalid = (message: string) => engineError('INVALID_CONFIG', message)
-  const positive = (value: number) => isChipAmount(value) && value > 0
+  const positive = (value: number) => isChipAmount(value) && value > 0 && value <= MAX_CHIP_AMOUNT
   const unit = config.chipUnit
 
   if (config.name.trim() === '') {
     return invalid('Informe o nome do torneio.')
   }
   if (!positive(unit)) {
-    return invalid('A unidade mínima de ficha deve ser um inteiro positivo.')
+    return invalid(`A unidade mínima de ficha deve ser um inteiro entre 1 e ${MAX_CHIP_AMOUNT}.`)
   }
   if (!positive(config.startingStack) || config.startingStack % unit !== 0) {
-    return invalid(`O stack inicial deve ser um inteiro positivo múltiplo de ${unit}.`)
+    return invalid(
+      `O stack inicial deve ser um inteiro múltiplo de ${unit}, até ${MAX_CHIP_AMOUNT}.`,
+    )
   }
   if (config.blindLevels.length === 0) {
     return invalid('Defina ao menos um nível de blinds.')
@@ -56,7 +59,7 @@ function validateConfig(config: TournamentConfig): EngineError | null {
   for (const [index, level] of config.blindLevels.entries()) {
     const label = `Nível ${String(index + 1)}`
     if (!positive(level.smallBlind) || !positive(level.bigBlind)) {
-      return invalid(`${label}: blinds devem ser inteiros positivos.`)
+      return invalid(`${label}: blinds devem ser inteiros positivos até ${MAX_CHIP_AMOUNT}.`)
     }
     if (level.smallBlind % unit !== 0 || level.bigBlind % unit !== 0) {
       return invalid(`${label}: blinds devem ser múltiplos de ${unit}.`)

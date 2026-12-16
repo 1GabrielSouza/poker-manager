@@ -17,11 +17,28 @@
   --color-felt-500: #22c55e;
   --color-felt-600: #16a34a;
   --color-felt-700: #15803d;
+  --color-felt-800: #166534;
   --color-felt-900: #14532d;
 
   /* Dourado: apenas destaque pontual */
   --color-gold-400: #e6c766;
   --color-gold-500: #d4af37;
+
+  /*
+   * Tokens semânticos. Use-os nas telas em vez das cores cruas: o contraste
+   * (WCAG AA) de cada par é verificado em theme-contrast.test.ts.
+   */
+  --color-action: #15803d; /* fundo de botão de ação: 5,02:1 com branco */
+  --color-action-hover: #166534; /* hover escurece, nunca clareia */
+  --color-on-action: #ffffff;
+  --color-muted: #a1a1aa; /* texto secundário */
+  --color-focus-ring: #4ade80;
+  --color-danger: #b91c1c; /* botão destrutivo: 6,47:1 com branco */
+  --color-danger-hover: #991b1b;
+  --color-on-danger: #ffffff;
+  --color-danger-text: #f87171; /* mensagens de erro */
+  --color-warning-text: #fbbf24; /* avisos (offline, somente leitura) */
+  --color-zinc-100: #f4f4f5; /* texto principal (declarado para o teste de contraste) */
 }
 
 @layer base {
@@ -33,7 +50,16 @@
     @apply bg-surface-950 font-sans text-zinc-100 antialiased;
   }
 
+  /*
+   * A cor do contorno fica definida em repouso (sem largura, invisível): assim
+   * transition-colors não anima o foco a partir do branco (currentColor) e o
+   * indicador aparece pronto, na cor do tema.
+   */
+  * {
+    outline-color: var(--color-focus-ring);
+  }
+
   :focus-visible {
-    @apply outline-felt-400 outline-2 outline-offset-2;
+    @apply outline-focus-ring outline-2 outline-offset-2;
   }
 }

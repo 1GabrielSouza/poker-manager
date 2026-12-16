@@ -51,16 +51,70 @@ export function createSupabaseBackend(): Backend {
       return (data?.player_id as string | undefined) ?? null
     },
 
-    async getAdminHeartbeat(tournamentId) {
+    async getAdminDevice(tournamentId) {
       const { data, error } = await admin
         .from('admin_devices')
-        .select('last_heartbeat_at')
+        .select('device_id_hash, last_heartbeat_at')
         .eq('tournament_id', tournamentId)
         .maybeSingle()
       if (error) throw error
       if (!data) return null
       const last = data.last_heartbeat_at as string | null
-      return { lastHeartbeatAt: last ? new Date(last) : null }
+      return {
+        deviceIdHash: data.device_id_hash as string,
+        lastHeartbeatAt: last ? new Date(last) : null,
+      }
+    },
+
+    async registerAdminDevice(tournamentId, userId, deviceIdHash) {
+      const { data, error } = await admin.rpc('register_admin_device', {
+        p_tournament_id: tournamentId,
+        p_user_id: userId,
+        p_device_hash: deviceIdHash,
+      })
+      if (error) throw error
+      return data as 'authorized' | 'read_only'
+    },
+
+    async adminHeartbeat(tournamentId, userId, deviceIdHash) {
+      const { data, error } = await admin.rpc('admin_heartbeat', {
+        p_tournament_id: tournamentId,
+        p_user_id: userId,
+        p_device_hash: deviceIdHash,
+      })
+      if (error) throw error
+      return data as 'ok' | 'read_only' | 'not_registered'
+    },
+
+    async transferAdminDevice(tournamentId, userId, deviceIdHash, reason) {
+      const { data, error } = await admin.rpc('transfer_admin_device', {
+        p_tournament_id: tournamentId,
+        p_user_id: userId,
+        p_device_hash: deviceIdHash,
+        p_reason: reason,
+      })
+      if (error) throw error
+      return data as 'transferred' | 'already_authorized'
+    },
+
+    async rotateJoinToken(tournamentId, userId, tokenHash) {
+      const { error } = await admin.rpc('rotate_join_token', {
+        p_tournament_id: tournamentId,
+        p_user_id: userId,
+        p_token_hash: tokenHash,
+      })
+      if (error) throw error
+    },
+
+    async releasePlayerDevice(tournamentId, userId, playerId, reason) {
+      const { data, error } = await admin.rpc('release_player_device', {
+        p_tournament_id: tournamentId,
+        p_user_id: userId,
+        p_player_id: playerId,
+        p_reason: reason,
+      })
+      if (error) throw error
+      return data as 'released' | 'not_claimed'
     },
 
     async findAction(actionId) {

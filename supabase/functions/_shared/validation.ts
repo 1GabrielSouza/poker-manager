@@ -12,6 +12,11 @@ export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_RE.test(value)
 }
 
+/** ID de dispositivo gerado no cliente (base64url, 16–128 caracteres). */
+export function isDeviceId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value)
+}
+
 export function isSafeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value)
 }

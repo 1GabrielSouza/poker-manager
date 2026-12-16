@@ -456,6 +456,8 @@
     "create-tournament": { "verify_jwt": false },
     "apply-action": { "verify_jwt": false },
     "join-tournament": { "verify_jwt": false },
+    "admin-device": { "verify_jwt": false },
+    "manage-entry": { "verify_jwt": false },
   },
 
   "edge_runtime": {

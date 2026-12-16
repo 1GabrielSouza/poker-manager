@@ -535,8 +535,29 @@ conflitos) está aprovado na seção 5.8.
     novas neste projeto (`BYPASSRLS` não substitui `GRANT`). Toda tabela
     nova precisa de `GRANT` explícito e mínimo ao `service_role` em
     migration; o stub de testes modela esse pior caso.
+-   Objetos futuros nascem sem acesso: os privilégios padrão de `anon`,
+    `authenticated` e `PUBLIC` (EXECUTE de funções, de forma global)
+    foram revogados. Toda tabela/função nova precisa de `GRANT`
+    explícito.
+-   Conservação de fichas também é garantida no banco: o gatilho
+    `tournaments_chip_conservation` rejeita qualquer snapshot em que
+    stacks + contribuições da mão em andamento ≠ stack inicial × nº de
+    jogadores, ou com valores não inteiros/negativos.
+-   Limite de fichas: stack inicial e blinds até 10¹² (`MAX_CHIP_AMOUNT`
+    no motor e `CHECK` no banco), para o total caber em inteiro seguro.
 
 ### Edge Functions (implementadas em `supabase/functions`)
+
+**Por que Edge Function + função SQL (e não só RPC):** o motor de poker é
+TypeScript e precisa rodar idêntico no servidor e no dispositivo
+administrativo offline (5.8). Reescrevê-lo em PL/pgSQL duplicaria a regra
+mais crítica do produto. Por isso: a Edge Function `apply-action` valida a
+entrada, deriva a autoria da sessão e roda o motor; a função SQL
+`commit_tournament_action` (somente `service_role`) garante a
+atomicidade — trava do torneio (`FOR UPDATE`), idempotência pelo UUID da
+ação, versão esperada, sequência, eventos, snapshot e projeções numa única
+transação. Checagens na Edge Function (versão, idempotência) são só atalhos;
+a decisão final em corrida é sempre do SQL.
 
 -   `create-tournament`, `join-tournament` e `apply-action`. A lógica de
     cada uma fica em `_shared/*.ts` (sem APIs Deno, testada no Vitest
@@ -549,6 +570,32 @@ conflitos) está aprovado na seção 5.8.
     `verify_jwt = false` em `supabase/config.jsonc`.
 -   O cliente nunca envia `by`: a autoria é derivada da sessão
     (organizador dono ou participante vinculado).
+-   Autorização vem antes de qualquer outra consulta (inclusive a de
+    idempotência), para quem não participa não obter dados do torneio.
+-   Ajustes auditados precisam descrever a ação: `blind_level_change`
+    só com `SET_BLIND_LEVEL`; `offline_recovery` só com
+    `origin: offline_sync`; os demais tipos ainda não são aceitos.
+
+### Dispositivo administrativo (implementado)
+
+-   Edge Function `admin-device` (`register`, `heartbeat`, `transfer`),
+    só para o organizador dono. Funções SQL `register_admin_device`,
+    `admin_heartbeat` e `transfer_admin_device` (somente
+    `service_role`).
+-   O banco guarda só o **SHA-256** do ID do dispositivo
+    (`admin_devices.device_id_hash`): o organizador lê essa tabela de
+    qualquer aparelho, e o ID em texto puro permitiria a um aparelho
+    somente leitura se passar pelo autorizado.
+-   `apply-action`: ação de organizador exige `deviceId` do dispositivo
+    autorizado (`READ_ONLY_DEVICE` / `ADMIN_DEVICE_NOT_REGISTERED`);
+    ação de jogador é rejeitada (`TABLE_OFFLINE`) se não houver
+    dispositivo registrado ou se a última pulsação tiver mais de 10 s.
+-   Transferência exige `confirm: true` e motivo; revoga o anterior e
+    grava ajuste `admin_device_transfer`.
+-   Cliente: `src/features/admin-device` (`getOrCreateDeviceId`,
+    `AdminDeviceSession`, `createAdminDeviceTransport`). A sessão pulsa
+    a cada 5 s e só entra em `offline-authority` após 15 s sem pulsação
+    aceita **e** com registro confirmado pelo servidor.
 
 ## 9. Direção visual e UX
 
@@ -586,6 +633,62 @@ pequenos e informação concorrendo pela atenção.
     reconexão.
 -   Considere acessibilidade: contraste, foco por teclado, rótulos,
     áreas de toque e mensagens compreensíveis.
+
+### Gestão de entrada (implementado)
+
+-   Edge Function `manage-entry` (organizador, **dispositivo autorizado**,
+    `confirm: true`): `release_player` ("trocar dispositivo", com motivo;
+    ajuste `player_device_release` com `playerId`, sem o id do usuário
+    anônimo) e `rotate_join_token` (novo QR; o antigo deixa de valer;
+    quem já entrou continua vinculado).
+-   O token do QR nunca é guardado em texto puro no servidor. Reexibir o QR
+    usa a cópia local no dispositivo do organizador
+    (`src/features/entry/join-token-cache.ts`); sem ela, gera-se um novo.
+-   Link de entrada: `/entrar/<torneio>#<token>` — o token vai no
+    **fragmento**, que o navegador não envia ao servidor (fora de logs e
+    do `Referer`). Use `buildJoinUrl`/`parseJoinUrl`.
+-   Checagem de dispositivo autorizado centralizada em
+    `supabase/functions/_shared/authorization.ts`; use-a em toda operação
+    nova do organizador.
+
+### Frontend (implementado)
+
+-   Rotas: `/login`, `/organizador`, `/organizador/novo`,
+    `/organizador/torneios/:id` (painel), `/entrar/:id#token` (QR) e
+    `/mesa/:id` (jogador). Telas carregadas sob demanda (`lazy`).
+-   Telas não calculam regras: a visão da mesa vem de
+    `src/features/table/view-model.ts` e as ações legais de
+    `getLegalActions` do motor. Validações de formulário de fichas usam o
+    próprio motor (`createTournament`), não um schema duplicado.
+-   Estado do torneio = sempre o snapshot do banco. O Realtime só avisa
+    que mudou (refetch); sem Realtime, consulta a cada 2 s. Ações levam UUID
+    novo e a versão exibida; o resultado só aparece após o servidor.
+-   Componentes base em `src/components/ui` (Button, Card, Field, Notice,
+    ConfirmDialog com `<dialog>` nativo). Operações de alto impacto usam
+    ConfirmDialog (com motivo quando auditadas).
+
+### Testes e2e (implementado)
+
+-   `npm run e2e` sobe um **Supabase falso** (`tests/e2e/fake-supabase`):
+    PGlite com as migrations reais, REST executado sob RLS com o `sub` da
+    sessão e os núcleos reais das Edge Functions. Nunca usa o projeto real
+    (`.env.e2e`, build `--mode e2e`).
+-   Ao adicionar consultas REST no app, inclua tabela/colunas/filtros no
+    servidor falso; ao criar Edge Functions, registre o handler nele.
+
+### Cores e acessibilidade (implementado)
+
+-   Use os tokens semânticos de `src/styles/index.css` nas telas:
+    `action`/`action-hover` com `on-action` para botões de ação,
+    `muted` para texto secundário, `focus-ring` para foco. Não use as
+    cores cruas (`felt-500`, `text-white`…) em botões.
+-   O contraste WCAG AA de cada par é testado em
+    `tests/unit/theme-contrast.test.ts`: ao criar um par novo, inclua-o.
+-   Hover escurece o fundo do botão, nunca clareia.
+-   Texto visível com no mínimo 14px (verificado no e2e).
+-   Toda página usa `PageShell` com `title` (título da aba) e recebe o
+    foco nas navegações internas, para leitores de tela anunciarem a
+    troca de página.
 
 ### Responsividade
 
